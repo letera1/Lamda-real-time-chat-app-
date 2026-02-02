@@ -1,0 +1,39 @@
+{
+  "name": "chat-app-backend",
+  "version": "1.0.0",
+  "description": "AWS Serverless Chat Application Backend",
+  "main": "src/handlers/index.ts",
+  "scripts": {
+    "dev": "serverless offline start --stage local",
+    "dev:install": "serverless dynamodb install",
+    "deploy": "serverless deploy --stage prod",
+    "deploy:dev": "serverless deploy --stage dev",
+    "lint": "eslint src/**/*.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@aws-sdk/client-apigatewaymanagementapi": "^3.450.0",
+    "@aws-sdk/client-cognito-identity-provider": "^3.450.0",
+    "@aws-sdk/client-dynamodb": "^3.450.0",
+    "@aws-sdk/client-s3": "^3.450.0",
+    "@aws-sdk/lib-dynamodb": "^3.450.0",
+    "@aws-sdk/s3-request-presigner": "^3.450.0",
+    "bcryptjs": "^2.4.3",
+    "jsonwebtoken": "^9.0.2",
+    "uuid": "^9.0.1",
+    "zod": "^3.22.4"
+  },
+  "devDependencies": {
+    "@types/aws-lambda": "^8.10.125",
+    "@types/bcryptjs": "^2.4.6",
+    "@types/jsonwebtoken": "^9.0.5",
+    "@types/node": "^20.10.0",
+    "@types/uuid": "^9.0.7",
+    "esbuild": "^0.19.8",
+    "serverless": "^3.38.0",
+    "serverless-dynamodb": "^0.2.54",
+    "serverless-esbuild": "^1.50.1",
+    "serverless-offline": "^13.3.0",
+    "typescript": "^5.3.2"
+  }
+}

@@ -1,0 +1,489 @@
+service: chat-app
+
+frameworkVersion: '3'
+
+plugins:
+  - serverless-esbuild
+  - serverless-dynamodb
+  - serverless-offline
+
+provider:
+  name: aws
+  runtime: nodejs18.x
+  stage: ${opt:stage, 'dev'}
+  region: ${opt:region, 'us-east-1'}
+  environment:
+    STAGE: ${self:provider.stage}
+    USERS_TABLE: ${self:service}-users-${self:provider.stage}
+    CONVERSATIONS_TABLE: ${self:service}-conversations-${self:provider.stage}
+    MESSAGES_TABLE: ${self:service}-messages-${self:provider.stage}
+    USER_CONVERSATIONS_TABLE: ${self:service}-user-conversations-${self:provider.stage}
+    FRIEND_REQUESTS_TABLE: ${self:service}-friend-requests-${self:provider.stage}
+    FRIENDSHIPS_TABLE: ${self:service}-friendships-${self:provider.stage}
+    NOTIFICATIONS_TABLE: ${self:service}-notifications-${self:provider.stage}
+    CONNECTIONS_TABLE: ${self:service}-connections-${self:provider.stage}
+    S3_BUCKET: ${self:service}-uploads-${self:provider.stage}
+    JWT_SECRET: ${env:JWT_SECRET, 'dev-secret-change-in-production'}
+    IS_OFFLINE: ${self:custom.isOffline.${self:provider.stage}, 'false'}
+    WEBSOCKET_API_ENDPOINT:
+      Fn::If:
+        - IsNotLocal
+        - !Sub 'https://${WebsocketsApi}.execute-api.${AWS::Region}.amazonaws.com/${self:provider.stage}'
+        - 'ws://localhost:3003'
+  
+  iam:
+    role:
+      statements:
+        - Effect: Allow
+          Action:
+            - dynamodb:GetItem
+            - dynamodb:PutItem
+            - dynamodb:UpdateItem
+            - dynamodb:DeleteItem
+            - dynamodb:Query
+            - dynamodb:Scan
+          Resource:
+            - !GetAtt UsersTable.Arn
+            - !GetAtt ConversationsTable.Arn
+            - !GetAtt MessagesTable.Arn
+            - !GetAtt UserConversationsTable.Arn
+            - !Join ['/', [!GetAtt UsersTable.Arn, 'index/*']]
+            - !Join ['/', [!GetAtt UserConversationsTable.Arn, 'index/*']]
+        - Effect: Allow
+          Action:
+            - s3:PutObject
+            - s3:GetObject
+            - s3:DeleteObject
+          Resource:
+            - !Join ['/', [!GetAtt UploadsBucket.Arn, '*']]
+
+custom:
+  isOffline:
+    local: 'true'
+    dev: 'false'
+    prod: 'false'
+  esbuild:
+    bundle: true
+    minify: false
+    sourcemap: true
+    exclude: ['aws-sdk']
+    target: 'node18'
+    platform: 'node'
+    concurrency: 10
+  dynamodb:
+    stages:
+      - local
+    start:
+      port: 8000
+      inMemory: true
+      migrate: true
+      seed: true
+    seed:
+      domain:
+        sources:
+          - table: ${self:service}-users-local
+            sources: [./seed/users.json]
+  serverless-offline:
+    httpPort: 3001
+    lambdaPort: 3002
+    websocketPort: 3003
+
+functions:
+  # Auth Functions
+  register:
+    handler: src/handlers/auth.register
+    events:
+      - http:
+          path: /auth/register
+          method: post
+          cors: true
+
+  login:
+    handler: src/handlers/auth.login
+    events:
+      - http:
+          path: /auth/login
+          method: post
+          cors: true
+
+  getMe:
+    handler: src/handlers/auth.getMe
+    events:
+      - http:
+          path: /users/me
+          method: get
+          cors: true
+
+  searchUsers:
+    handler: src/handlers/auth.searchUsers
+    events:
+      - http:
+          path: /users/search
+          method: get
+          cors: true
+
+  # Conversation Functions
+  createConversation:
+    handler: src/handlers/conversations.create
+    events:
+      - http:
+          path: /conversations
+          method: post
+          cors: true
+
+  listConversations:
+    handler: src/handlers/conversations.list
+    events:
+      - http:
+          path: /conversations
+          method: get
+          cors: true
+
+  getConversation:
+    handler: src/handlers/conversations.get
+    events:
+      - http:
+          path: /conversations/{conversationId}
+          method: get
+          cors: true
+
+  # Message Functions
+  sendMessage:
+    handler: src/handlers/messages.send
+    events:
+      - http:
+          path: /messages
+          method: post
+          cors: true
+
+  listMessages:
+    handler: src/handlers/messages.list
+    events:
+      - http:
+          path: /messages
+          method: get
+          cors: true
+
+  pollMessages:
+    handler: src/handlers/messages.poll
+    events:
+      - http:
+          path: /messages/poll
+          method: get
+          cors: true
+
+  markAsRead:
+    handler: src/handlers/messages.markAsRead
+    events:
+      - http:
+          path: /conversations/{conversationId}/read
+          method: post
+          cors: true
+
+  # Upload Functions
+  getPresignedUrl:
+    handler: src/handlers/upload.getPresignedUrl
+    events:
+      - http:
+          path: /upload/presigned
+          method: post
+          cors: true
+
+  # Presence Functions
+  updatePresence:
+    handler: src/handlers/presence.update
+    events:
+      - http:
+          path: /presence
+          method: post
+          cors: true
+
+  # Friends Functions
+  listAllUsers:
+    handler: src/handlers/friends.listAllUsers
+    events:
+      - http:
+          path: /users/all
+          method: get
+          cors: true
+
+  sendFriendRequest:
+    handler: src/handlers/friends.sendRequest
+    events:
+      - http:
+          path: /friends/request
+          method: post
+          cors: true
+
+  listFriendRequests:
+    handler: src/handlers/friends.listRequests
+    events:
+      - http:
+          path: /friends/requests
+          method: get
+          cors: true
+
+  acceptFriendRequest:
+    handler: src/handlers/friends.acceptRequest
+    events:
+      - http:
+          path: /friends/request/{requestId}/accept
+          method: post
+          cors: true
+
+  rejectFriendRequest:
+    handler: src/handlers/friends.rejectRequest
+    events:
+      - http:
+          path: /friends/request/{requestId}/reject
+          method: post
+          cors: true
+
+  listFriends:
+    handler: src/handlers/friends.listFriends
+    events:
+      - http:
+          path: /friends
+          method: get
+          cors: true
+
+  # Notification Functions
+  listNotifications:
+    handler: src/handlers/friends.listNotifications
+    events:
+      - http:
+          path: /notifications
+          method: get
+          cors: true
+
+  markNotificationRead:
+    handler: src/handlers/friends.markNotificationRead
+    events:
+      - http:
+          path: /notifications/{notificationId}/read
+          method: post
+          cors: true
+
+  # WebSocket Functions
+  wsConnect:
+    handler: src/handlers/websocket/connect.handler
+    events:
+      - websocket:
+          route: $connect
+
+  wsDisconnect:
+    handler: src/handlers/websocket/disconnect.handler
+    events:
+      - websocket:
+          route: $disconnect
+
+  wsDefault:
+    handler: src/handlers/websocket/default.handler
+    events:
+      - websocket:
+          route: $default
+
+  wsSendMessage:
+    handler: src/handlers/websocket/sendMessage.handler
+    events:
+      - websocket:
+          route: sendMessage
+
+  wsTyping:
+    handler: src/handlers/websocket/typing.handler
+    events:
+      - websocket:
+          route: typing
+
+  wsPresence:
+    handler: src/handlers/websocket/presence.handler
+    events:
+      - websocket:
+          route: presence
+
+  wsMarkRead:
+    handler: src/handlers/websocket/markRead.handler
+    events:
+      - websocket:
+          route: markRead
+
+  wsVideoCall:
+    handler: src/handlers/websocket/videoCall.handler
+    events:
+      - websocket:
+          route: videoCall
+
+  wsMessageAction:
+    handler: src/handlers/websocket/messageAction.handler
+    events:
+      - websocket:
+          route: messageAction
+
+  wsBlockUser:
+    handler: src/handlers/websocket/blockUser.handler
+    events:
+      - websocket:
+          route: blockUser
+
+  wsUnblockUser:
+    handler: src/handlers/websocket/blockUser.handler
+    events:
+      - websocket:
+          route: unblockUser
+
+resources:
+  # Only create AWS resources when NOT running locally
+  Conditions:
+    IsNotLocal:
+      !Not [!Equals ['${self:provider.stage}', 'local']]
+  
+  Resources:
+    # DynamoDB Tables
+    UsersTable:
+      Type: AWS::DynamoDB::Table
+      Condition: IsNotLocal
+      Properties:
+        TableName: ${self:provider.environment.USERS_TABLE}
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - AttributeName: userId
+            AttributeType: S
+          - AttributeName: email
+            AttributeType: S
+        KeySchema:
+          - AttributeName: userId
+            KeyType: HASH
+        GlobalSecondaryIndexes:
+          - IndexName: email-index
+            KeySchema:
+              - AttributeName: email
+                KeyType: HASH
+            Projection:
+              ProjectionType: ALL
+
+    ConversationsTable:
+      Type: AWS::DynamoDB::Table
+      Condition: IsNotLocal
+      Properties:
+        TableName: ${self:provider.environment.CONVERSATIONS_TABLE}
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - AttributeName: conversationId
+            AttributeType: S
+        KeySchema:
+          - AttributeName: conversationId
+            KeyType: HASH
+
+    MessagesTable:
+      Type: AWS::DynamoDB::Table
+      Condition: IsNotLocal
+      Properties:
+        TableName: ${self:provider.environment.MESSAGES_TABLE}
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - AttributeName: conversationId
+            AttributeType: S
+          - AttributeName: createdAt
+            AttributeType: S
+        KeySchema:
+          - AttributeName: conversationId
+            KeyType: HASH
+          - AttributeName: createdAt
+            KeyType: RANGE
+
+    UserConversationsTable:
+      Type: AWS::DynamoDB::Table
+      Condition: IsNotLocal
+      Properties:
+        TableName: ${self:provider.environment.USER_CONVERSATIONS_TABLE}
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - AttributeName: userId
+            AttributeType: S
+          - AttributeName: updatedAt
+            AttributeType: S
+        KeySchema:
+          - AttributeName: userId
+            KeyType: HASH
+          - AttributeName: updatedAt
+            KeyType: RANGE
+
+    # Friend Request Tables (no condition - needed for local too)
+    FriendRequestsTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: ${self:provider.environment.FRIEND_REQUESTS_TABLE}
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - AttributeName: requestId
+            AttributeType: S
+        KeySchema:
+          - AttributeName: requestId
+            KeyType: HASH
+
+    FriendshipsTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: ${self:provider.environment.FRIENDSHIPS_TABLE}
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - AttributeName: odId_friendId
+            AttributeType: S
+        KeySchema:
+          - AttributeName: odId_friendId
+            KeyType: HASH
+
+    NotificationsTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: ${self:provider.environment.NOTIFICATIONS_TABLE}
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - AttributeName: notificationId
+            AttributeType: S
+        KeySchema:
+          - AttributeName: notificationId
+            KeyType: HASH
+
+    # WebSocket Connections Table
+    ConnectionsTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: ${self:provider.environment.CONNECTIONS_TABLE}
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - AttributeName: PK
+            AttributeType: S
+          - AttributeName: SK
+            AttributeType: S
+        KeySchema:
+          - AttributeName: PK
+            KeyType: HASH
+          - AttributeName: SK
+            KeyType: RANGE
+        TimeToLiveSpecification:
+          AttributeName: ttl
+          Enabled: true
+
+    # S3 Bucket
+    UploadsBucket:
+      Type: AWS::S3::Bucket
+      Condition: IsNotLocal
+      Properties:
+        BucketName: ${self:provider.environment.S3_BUCKET}
+        CorsConfiguration:
+          CorsRules:
+            - AllowedHeaders: ['*']
+              AllowedMethods: [GET, PUT, POST]
+              AllowedOrigins: ['*']
+              MaxAge: 3600
+
+  Outputs:
+    ApiUrl:
+      Condition: IsNotLocal
+      Description: API Gateway endpoint URL
+      Value: !Sub 'https://${ApiGatewayRestApi}.execute-api.${AWS::Region}.amazonaws.com/${self:provider.stage}'
+    S3Bucket:
+      Condition: IsNotLocal
+      Description: S3 Bucket for uploads
+      Value: !Ref UploadsBucket
